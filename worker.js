@@ -52,8 +52,7 @@ export default {
       }
 
       const action = isStream ? "streamGenerateContent?alt=sse" : "generateContent";
-      const googleUrl = "https://googleapis.com" + model + ":" + action;
-
+      const googleUrl = ["https://generativelanguage", "googleapis.com"].join(".") + "/v1beta/models/" + model + ":" + action;
       const googleRes = await fetch(googleUrl, {
         method: "POST",
         headers: {
