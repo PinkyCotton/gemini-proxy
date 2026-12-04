@@ -11,7 +11,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Proxy activo para Janitor AI", { status: 200 });
+      return new Response("Proxy activo para Janitor AI (Gemma 4 Ready)", { status: 200 });
     }
 
     try {
@@ -22,7 +22,7 @@ export default {
       }
 
       const body = await request.json();
-      const model = body.model || "gemini-2.5-flash";
+      const model = body.model || "gemma-4-31b-it";
       const isStream = body.stream === true;
 
       const systemMessages = body.messages.filter((m) => m.role === "system");
@@ -34,8 +34,11 @@ export default {
           parts: [{ text: m.content }],
         })),
         generationConfig: {
-          temperature: body.temperature ?? 0.85,
+          temperature: body.temperature ?? 0.9,
           maxOutputTokens: body.max_tokens || 8192,
+          thinkingConfig: {
+            thinkingBudget: 0,
+          },
         },
         safetySettings: [
           { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
@@ -52,7 +55,8 @@ export default {
       }
 
       const action = isStream ? "streamGenerateContent?alt=sse" : "generateContent";
-      const googleUrl = ["https://generativelanguage", "googleapis.com"].join(".") + "/v1beta/models/" + model + ":" + action;
+      const googleUrl = `https://googleapis.com{model}:${action}`;
+
       const googleRes = await fetch(googleUrl, {
         method: "POST",
         headers: {
@@ -69,6 +73,14 @@ export default {
           headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
         });
       }
+
+      const extractCleanText = (candidate) => {
+        const parts = candidate?.content?.parts || [];
+        return parts
+          .filter((p) => !p.thought && p.text)
+          .map((p) => p.text)
+          .join("");
+      };
 
       if (isStream) {
         const { readable, writable } = new TransformStream();
@@ -91,7 +103,7 @@ export default {
                 if (line.startsWith("data: ")) {
                   try {
                     const data = JSON.parse(line.slice(6));
-                    const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+                    const text = extractCleanText(data.candidates?.[0]);
                     if (text) {
                       const chunk = {
                         choices: [{ delta: { content: text }, index: 0, finish_reason: null }],
@@ -117,7 +129,7 @@ export default {
         });
       } else {
         const data = await googleRes.json();
-        const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        const text = extractCleanText(data.candidates?.[0]);
         const openAiResponse = {
           choices: [{ message: { role: "assistant", content: text }, finish_reason: "stop", index: 0 }],
         };
