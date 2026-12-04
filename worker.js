@@ -36,9 +36,6 @@ export default {
         generationConfig: {
           temperature: body.temperature ?? 0.9,
           maxOutputTokens: body.max_tokens || 8192,
-          thinkingConfig: {
-            thinkingBudget: 0,
-          },
         },
         safetySettings: [
           { category: "HARM_CATEGORY_HARASSMENT", threshold: "BLOCK_NONE" },
@@ -56,8 +53,9 @@ export default {
 
       const action = isStream ? "streamGenerateContent?alt=sse" : "generateContent";
       const host = "generativelanguage" + ".googleapis.com";
-const path = "/v1beta/models/";
-const googleUrl = "https://" + host + path + model + ":" + action;
+      const path = "/v1beta/models/";
+      const googleUrl = "https://" + host + path + model + ":" + action;
+
       const googleRes = await fetch(googleUrl, {
         method: "POST",
         headers: {
