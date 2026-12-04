@@ -11,7 +11,7 @@ export default {
     }
 
     if (request.method !== "POST") {
-      return new Response("Proxy activo para Janitor AI (Gemma 4 Ready)", { status: 200 });
+      return new Response("Proxy activo para Janitor AI (Gemma 4)", { status: 200 });
     }
 
     try {
@@ -25,14 +25,39 @@ export default {
       const model = body.model || "gemma-4-31b-it";
       const isStream = body.stream === true;
 
-      const systemMessages = body.messages.filter((m) => m.role === "system");
+      const systemText = body.messages
+        .filter((m) => m.role === "system")
+        .map((m) => m.content)
+        .join("\n\n");
+
       const chatMessages = body.messages.filter((m) => m.role !== "system");
 
+      const contents = [];
+      if (systemText) {
+        contents.push({
+          role: "user",
+          parts: [{ text: "System Instructions:\n" + systemText }],
+        });
+        contents.push({
+          role: "model",
+          parts: [{ text: "Understood. I will follow these instructions." }],
+        });
+      }
+
+      for (const m of chatMessages) {
+        const role = m.role === "assistant" ? "model" : "user";
+        if (contents.length > 0 && contents[contents.length - 1].role === role) {
+          contents[contents.length - 1].parts[0].text += "\n\n" + m.content;
+        } else {
+          contents.push({
+            role: role,
+            parts: [{ text: m.content }],
+          });
+        }
+      }
+
       const geminiBody = {
-        contents: chatMessages.map((m) => ({
-          role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: m.content }],
-        })),
+        contents: contents,
         generationConfig: {
           temperature: body.temperature ?? 0.9,
           maxOutputTokens: body.max_tokens || 8192,
@@ -44,12 +69,6 @@ export default {
           { category: "HARM_CATEGORY_DANGEROUS_CONTENT", threshold: "BLOCK_NONE" },
         ],
       };
-
-      if (systemMessages.length > 0) {
-        geminiBody.systemInstruction = {
-          parts: [{ text: systemMessages.map((m) => m.content).join("\n\n") }],
-        };
-      }
 
       const action = isStream ? "streamGenerateContent?alt=sse" : "generateContent";
       const host = "generativelanguage" + ".googleapis.com";
@@ -76,7 +95,7 @@ export default {
       const extractCleanText = (candidate) => {
         const parts = candidate?.content?.parts || [];
         return parts
-          .filter((p) => !p.thought && p.text)
+          .filter((p) => p.thought !== true && typeof p.text === "string")
           .map((p) => p.text)
           .join("");
       };
@@ -90,6 +109,8 @@ export default {
         (async () => {
           const reader = googleRes.body.getReader();
           let buffer = "";
+          let sentAnyText = false;
+
           try {
             while (true) {
               const { done, value } = await reader.read();
@@ -104,6 +125,7 @@ export default {
                     const data = JSON.parse(line.slice(6));
                     const text = extractCleanText(data.candidates?.[0]);
                     if (text) {
+                      sentAnyText = true;
                       const chunk = {
                         choices: [{ delta: { content: text }, index: 0, finish_reason: null }],
                       };
@@ -113,6 +135,14 @@ export default {
                 }
               }
             }
+
+            if (!sentAnyText) {
+              const chunk = {
+                choices: [{ delta: { content: "[Google bloqueó la respuesta por contenido o devolvió vacío]" }, index: 0, finish_reason: "stop" }],
+              };
+              await writer.write(encoder.encode("data: " + JSON.stringify(chunk) + "\n\n"));
+            }
+
             await writer.write(encoder.encode("data: [DONE]\n\n"));
           } finally {
             await writer.close();
@@ -128,7 +158,7 @@ export default {
         });
       } else {
         const data = await googleRes.json();
-        const text = extractCleanText(data.candidates?.[0]);
+        const text = extractCleanText(data.candidates?.[0]) || "[Google bloqueó la respuesta por contenido o devolvió vacío]";
         const openAiResponse = {
           choices: [{ message: { role: "assistant", content: text }, finish_reason: "stop", index: 0 }],
         };
