@@ -51,12 +51,15 @@ export default {
         };
       }
 
-      const action = isStream ? "streamGenerateContent?alt=sse&" : "generateContent?";
-      const googleUrl = `https://googleapis.com{model}:${action}key=${apiKey}`;
+      const action = isStream ? "streamGenerateContent?alt=sse" : "generateContent";
+      const googleUrl = "https://googleapis.com" + model + ":" + action;
 
       const googleRes = await fetch(googleUrl, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify(geminiBody),
       });
 
@@ -94,7 +97,7 @@ export default {
                       const chunk = {
                         choices: [{ delta: { content: text }, index: 0, finish_reason: null }],
                       };
-                      await writer.write(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
+                      await writer.write(encoder.encode("data: " + JSON.stringify(chunk) + "\n\n"));
                     }
                   } catch (e) {}
                 }
